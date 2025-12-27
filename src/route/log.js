@@ -20,6 +20,10 @@ module.exports=async(req,res)=>{
         await pool.query(
             `INSERT INTO events(event_id,event_type,service_name,entity_id,entity_type,payload) VALUES ($1, $2, $3, $4, $5, $6)`,[event_id,event_type||null,service_name,entity_id||null,entity_type,payload]
         );
+        await pool.query(
+            'UPDATE events SET status=$1 WHERE event_id=$2',['succeeded',event_id]
+        )
+
         logger.info({
             traceId:req.traceId,
             event_id,
@@ -27,6 +31,15 @@ module.exports=async(req,res)=>{
         },'log:ingested')
         return res.status(201).json({status:'ingested'})
     }catch(err){
+        if(err.code==='23505'){
+            await pool.query(
+                'UPDATE events SET status=$1 WHERE event_id=$2',['duplicated',event_id]
+            )
+            return res.status(409).json({error:'event_id already exists'})
+        }
+        await pool.query(
+            'UPDATE events SET status =$1 WHERE event_id=$2',['failed',event_id]
+        )
         logger.error({err,traceId:req.traceId},'log:failed');
         return res.status(500).json({ error: 'log failed' });
     }
